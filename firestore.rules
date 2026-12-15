@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+    function isOwner() {
+      return signedIn() && request.auth.token.email == 'rushkumar53@gmail.com';
+    }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email));
+    }
+    function isStaff() {
+      return isOwner() || isAdmin();
+    }
+
+    // Public website content: anyone can read, only owner/admins can change.
+    match /site/{docId} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    // Activity log: staff can only add entries under their own email; only the owner can read; nobody can edit or delete.
+    match /logs/{id} {
+      allow read: if isOwner();
+      allow create: if isStaff() && request.resource.data.email == request.auth.token.email;
+      allow update, delete: if false;
+    }
+
+    // Uploaded images and APK chunks: anyone can read, only owner/admins can write.
+    match /files/{fid} {
+      allow read: if true;
+      allow write: if isStaff();
+    }
+
+    // Admin list: a user can read their own entry; only the owner can add/remove admins.
+    match /admins/{email} {
+      allow read: if signedIn() && (request.auth.token.email == email || isOwner());
+      allow write: if isOwner();
+    }
+  }
+}
